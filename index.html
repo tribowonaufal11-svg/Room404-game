@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ROOM 404 — Five Stages</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050505;color:#eee;font:15px Arial,sans-serif;touch-action:none}
+canvas{display:block}#intro,#ending{position:fixed;inset:0;z-index:10;background:radial-gradient(ellipse,#25201c,#030303 75%);display:flex;align-items:center;justify-content:center;text-align:center;padding:24px}
+.panel{max-width:540px;background:#090909df;border:1px solid #776b5b;padding:28px;border-radius:12px;box-shadow:0 0 50px #000}
+h1{letter-spacing:.22em;font-size:clamp(28px,7vw,52px);margin:0 0 12px;color:#d6c7ad}
+p{line-height:1.55;color:#c6c0b7}button{border:1px solid #a99b83;background:#171512;color:#f3eadb;border-radius:9px;padding:12px 17px;font-size:15px}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:3;text-shadow:0 2px 5px #000}
+#top{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px}
+.tag{background:#090909a8;border:1px solid #ffffff2b;padding:8px 11px;border-radius:7px;font-size:12px}
+#objective{position:absolute;left:12px;top:54px;max-width:75%;background:#090909a8;padding:10px 12px;border-left:3px solid #9b8060;font-size:13px}
+#hint{position:absolute;left:50%;bottom:24%;transform:translateX(-50%);background:#080808c9;padding:10px 15px;border-radius:8px;white-space:nowrap;font-size:13px}
+#controls{position:fixed;inset:0;z-index:4;pointer-events:none}
+.pad{position:absolute;bottom:24px;width:124px;height:124px;border:1px solid #ffffff44;background:#ffffff0b;border-radius:50%;pointer-events:auto;touch-action:none}
+#move{left:20px}#look{right:20px}
+.knob{position:absolute;width:46px;height:46px;left:39px;top:39px;border-radius:50%;background:#ffffff38;border:1px solid #ffffff66}
+#actions{position:absolute;right:18px;bottom:165px;display:flex;gap:9px;pointer-events:auto}
+#actions button{width:58px;height:58px;border-radius:50%;padding:0;background:#080808a8}
+#use{position:absolute;left:50%;bottom:12%;transform:translateX(-50%);pointer-events:auto;min-width:112px}
+#desktop{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);font-size:11px;color:#bbb;background:#0009;padding:7px 10px;border-radius:6px}
+@media(min-width:800px){.pad{opacity:.35}#desktop{bottom:12px}}
+</style>
+</head>
+<body>
+<div id="intro"><div class="panel"><h1>ROOM 404</h1><p><b>5 STAGE · SURVIVAL HORROR</b></p><p>Kamu terbangun di hotel yang seharusnya sudah ditutup. Cari jalan keluar, pecahkan teka-teki, dan jangan biarkan penghuni hotel mendengar langkahmu.</p><p>Target permainan: sekitar 30–40 menit jika semua petunjuk ditemukan.</p><button id="start">MASUK KE HOTEL</button></div></div>
+<div id="ending" style="display:none"><div class="panel"><h1 id="endtitle">THE END</h1><p id="endtext"></p><button onclick="location.reload()">MAIN LAGI</button></div></div>
+<div id="hud"><div id="top"><div class="tag" id="stage">STAGE 1 / 5</div><div class="tag" id="status">SENTER: ON</div></div><div id="objective">Cari kartu akses di meja resepsionis.</div><div id="hint">Gunakan joystick untuk bergerak</div></div>
+<div id="controls"><div class="pad" id="move"><div class="knob"></div></div><div class="pad" id="look"><div class="knob"></div></div><div id="actions"><button id="light">🔦</button><button id="crouch">▾</button><button id="run">»</button></div><button id="use">AKSI / E</button><div id="desktop">WASD bergerak · Mouse melihat · E interaksi · F senter · Shift lari · C jongkok</div></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id),scene=new THREE.Scene();scene.background=new THREE.Color(0x08090b);scene.fog=new THREE.FogExp2(0x08090b,.035);
+const camera=new THREE.PerspectiveCamera(74,innerWidth/innerHeight,.06,90);camera.position.set(0,1.65,7);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0x8993a2,0x17120e,.48));
+const player=new THREE.Group();scene.add(player);player.position.copy(camera.position);player.add(camera);camera.position.set(0,0,0);
+const torch=new THREE.SpotLight(0xffe5bd,5,17,.36,.5,1.2);torch.position.set(0,-.08,0);torch.target.position.set(0,-.12,-1);camera.add(torch,torch.target);
+const ambient=new THREE.PointLight(0x8a3020,.65,12);ambient.position.set(0,3,-7);scene.add(ambient);
+let yaw=0,pitch=0,started=false,stage=0,objective=0,hasKey=false,hasFuse=false,hasCode=false,lightOn=true,crouched=false,running=false,dead=false,won=false,elapsed=0,noise=0,monsterAlert=0;
+const clock=new THREE.Clock(),solids=[],interact=[],stageObjects=[],audioCtx=null;
+const mat=(c,r=.85,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+const M={wall:mat(0x393633),floor:mat(0x4a4540),wood:mat(0x39271b),metal:mat(0x343a3d,.5,.6),red:mat(0x6d1717),paper:mat(0xb9a989),dark:mat(0x111214),glass:mat(0x28343a,.2,.7)};
+const box=(x,y,z,w,h,d,material,solid=true)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;add(o);if(solid)solids.push({x,z,w:w/2,d:d/2});return o};
+function clearStage(){for(const o of stageObjects)scene.remove(o);stageObjects.length=0;solids.length=0;interact.length=0}
+function add(o){scene.add(o);stageObjects.push(o);return o}
+function room(width=16,length=22){add(box(0,-.18,-length/2+3,width,.35,length,M.floor,false));add(box(0,3,-length/2+3,width,.35,length,M.wall,false));add(box(-width/2,1.5,-length/2+3,.35,3,length,M.wall));add(box(width/2,1.5,-length/2+3,.35,3,length,M.wall));add(box(0,1.5,3,width,3,.35,M.wall));add(box(0,1.5,-length+6,width,3,.35,M.wall));}
+function lamp(x,y,z,color=0xffc887,intensity=1.2){const l=new THREE.PointLight(color,intensity,9);l.position.set(x,y,z);add(l);const orb=new THREE.Mesh(new THREE.SphereGeometry(.09,10,8),new THREE.MeshBasicMaterial({color}));orb.position.copy(l.position);add(orb)}
+function prop(x,z,w,h,d,material=M.wood){return box(x,h/2,z,w,h,d,material)}
+function item(x,z,label,action){const o=new THREE.Mesh(new THREE.BoxGeometry(.38,.12,.28),M.paper);o.position.set(x,.22,z);add(o);interact.push({o,label,action,used:false})}
+function door(z,label,action){const o=box(0,1.25,z,1.7,2.5,.18,M.wood);interact.push({o,label,action,used:false})}
+function buildStage(n){
+clearStage();stage=n;objective=0;hasKey=false;hasFuse=false;hasCode=false;
+const names=['THE ARRIVAL','THE SILENT FLOOR','BELOW THE HOTEL','ROOM 404','THE LAST EXIT'];
+$('stage').textContent=`STAGE ${n+1} / 5 · ${names[n]}`;
+$('hint').textContent='Cari petunjuk dan perhatikan suara di sekitarmu.';
+if(n===0){room(18,24);lamp(-5,2.6,-5);lamp(5,2.6,-12);prop(-4,-4,3,1.2,1.5);prop(-4,-3,2.8,.8,1.3,M.dark);item(-4,-3,'Ambil kartu akses',()=>{hasKey=true;interact.find(x=>x.label==='Ambil kartu akses').used=true;setGoal('Kartu akses ditemukan. Buka pintu lift di ujung lobi.');});door( -16,'Pintu lift',()=>{if(hasKey)next();else setGoal('Pintu terkunci. Cari kartu akses di meja resepsionis.');});setGoal('Cari kartu akses di meja resepsionis.');}
+if(n===1){room(20,30);lamp(-5,2.7,-6,0xffd19b,.6);lamp(5,2.7,-15,0x7c9ac4,.8);for(let z=-4;z>-25;z-=4){prop(-7,z,1.5,2.5,1.2);prop(7,z-1,1.5,2.5,1.2);const d=box(0,1.2,z-2,1.2,2.4,.14,M.wood);interact.push({o:d,label:'Periksa kamar',action:()=>setGoal('Kamar kosong. Ada suara menyeret sesuatu dari ujung lorong.'),used:false})}item(5,-23,'Ambil kunci kuningan',()=>{hasKey=true;setGoal('Kunci ditemukan. Kembali ke pintu tangga darurat.');});door( -26,'Pintu tangga darurat',()=>{if(hasKey)next();else setGoal('Cari kunci kuningan di salah satu kamar.');});setGoal('Jelajahi kamar-kamar. Temukan kunci tangga darurat.');}
+if(n===2){room(20,28);lamp(-5,2.5,-6,0x8cb6d2,.7);lamp(5,2.5,-18,0xff3424,.5);for(let i=0;i<5;i++)prop(-5+i*2.5,-8,1.2,1.4,1.1,M.metal);item(-5,-17,'Ambil sekering',()=>{hasFuse=true;setGoal('Sekering didapat. Cari panel listrik merah.');});const panel=prop(6,-20,.6,1.3,.3,M.red);interact.push({o:panel,label:'Panel listrik',action:()=>{if(hasFuse){next()}else setGoal('Panel mati. Cari sekering di ruang boiler.');},used:false});setGoal('Cari sekering di ruang boiler, lalu aktifkan panel listrik.');}
+if(n===3){room(22,30);lamp(-6,2.6,-7,0xff3228,.9);lamp(6,2.6,-20,0x8d1717,.7);for(let i=0;i<4;i++){prop(-7+i*4,-10,2.3,2.6,1.1);prop(-7+i*4,-16,2.3,2.6,1.1)}item(0,-22,'Baca catatan 404',()=>{hasCode=true;setGoal('Catatan: kode pintu adalah 4 - 0 - 4. Cari pintu merah.');});const redDoor=box(0,1.3,-26,2,2.6,.2,M.red);interact.push({o:redDoor,label:'Masukkan kode 404',action:()=>{if(hasCode)next();else setGoal('Pintu terkunci. Cari catatan di kamar 404.');},used:false});setGoal('Cari catatan dan temukan kode pintu merah.');}
+if(n===4){room(22,32);lamp(-6,2.6,-7,0xffb36b,.6);lamp(6,2.6,-23,0xff2222,.8);prop(-5,-12,3,2,2,M.metal);prop(5,-18,2,1,3,M.wood);item(-5,-21,'Tarik tuas pintu keluar',()=>{won=true;finish(true)});door( -28,'Pintu keluar',()=>{setGoal('Tuas darurat ada di dekat generator.');});setGoal('Temukan tuas darurat dan capai pintu keluar.');}
+spawnMonster();
+}
+function setGoal(s){$('objective').textContent=s}
+function next(){if(stage<4){buildStage(stage+1);player.position.set(0,1.65,6);yaw=0;pitch=0}else finish(true)}
+function finish(win){dead=!win;won=win;$('ending').style.display='flex';$('endtitle').textContent=win?'YOU ESCAPED':'YOU WERE FOUND';$('endtext').textContent=win?`Kamu berhasil keluar dari hotel. Waktu bermain: ${Math.floor(elapsed/60)} menit ${Math.floor(elapsed%60)} detik.`:'Penghuni hotel menemukanmu. Coba lagi dan gunakan suara dengan hati-hati.'}
+let monster,monsterMesh,monsterTimer=0;
+function spawnMonster(){if(monsterMesh){scene.remove(monsterMesh)}monster=new THREE.Group();const body=new THREE.Mesh(new THREE.CapsuleGeometry(.38,1.1,4,8),mat(0x080809));body.position.y=1;monster.add(body);const head=new THREE.Mesh(new THREE.SphereGeometry(.32,12,10),mat(0x111012));head.position.y=1.85;monster.add(head);for(const x of[-.12,.12]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.045,8,8),new THREE.MeshBasicMaterial({color:0xb51d16}));eye.position.set(x,1.9,-.28);monster.add(eye)}monster.position.set(5,0,-14);monsterMesh=monster;add(monster)}
+function nearest(){let best=null,dist=2.5;const dir=new THREE.Vector3(0,0,-1).applyEuler(camera.rotation);for(const it of interact){if(it.used)continue;const d=it.o.position.distanceTo(camera.getWorldPosition(new THREE.Vector3()));if(d<dist){const v=it.o.position.clone().sub(camera.getWorldPosition(new THREE.Vector3())).normalize();if(v.dot(dir)>.25){best=it;dist=d}}}return best}
+function use(){if(!started||dead||won)return;const it=nearest();if(it){it.action();if(it.label.startsWith('Ambil'))it.used=true}else setGoal('Tidak ada yang bisa digunakan di dekatmu.')}
+function makeSound(freq=90,duration=.12){try{const C=window.AudioContext||window.webkitAudioContext;if(!window.ac)window.ac=new C();const a=window.ac,o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.value=freq;g.gain.setValueAtTime(.05,a.currentTime);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+duration);o.connect(g).connect(a.destination);o.start();o.stop(a.currentTime+duration)}catch(e){}}
+let moveX=0,moveY=0,lookX=0,lookY=0,keys={},lastFoot=0;
+function bindPad(id,move){const el=$(id),knob=el.querySelector('.knob');let pid=null,cx=0,cy=0;el.onpointerdown=e=>{pid=e.pointerId;el.setPointerCapture(pid);cx=e.clientX;cy=e.clientY};el.onpointermove=e=>{if(e.pointerId!==pid)return;let dx=e.clientX-cx,dy=e.clientY-cy,l=Math.hypot(dx,dy),k=Math.min(38,l);dx=l?dx/l*k:0;dy=l?dy/l*k:0;knob.style.transform=`translate(${dx}px,${dy}px)`;if(move){moveX=dx/38;moveY=dy/38}else{lookX=dx/38;lookY=dy/38}};const end=()=>{pid=null;knob.style.transform='';if(move)moveX=moveY=0;else lookX=lookY=0};el.onpointerup=end;el.onpointercancel=end}
+bindPad('move',true);bindPad('look',false);
+$('start').onclick=()=>{$('intro').style.display='none';started=true;buildStage(0);makeSound(55,.4);renderer.domElement.requestPointerLock?.()};
+$('use').onclick=use;$('light').onclick=()=>{lightOn=!lightOn;torch.visible=lightOn;$('status').textContent='SENTER: '+(lightOn?'ON':'OFF')};$('crouch').onclick=()=>{crouched=!crouched;$('crouch').style.opacity=crouched?1:.55};$('run').onpointerdown=()=>running=true;$('run').onpointerup=$('run').onpointercancel=()=>running=false;
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyE')use();if(e.code==='KeyF')$('light').click();if(e.code==='KeyC')crouched=!crouched;if(e.code==='ShiftLeft')running=true});
+addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='ShiftLeft')running=false});
+renderer.domElement.addEventListener('click',()=>{if(started&&innerWidth>700)renderer.domElement.requestPointerLock?.()});
+addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement){yaw-=e.movementX*.002;pitch-=e.movementY*.002}});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+function blocked(x,z){return solids.some(s=>Math.abs(x-s.x)<s.w+.35&&Math.abs(z-s.z)<s.d+.35)}
+function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),.05);if(started&&!dead&&!won){elapsed+=dt;const k=(keys.KeyW?1:0)-(keys.KeyS?1:0)+(-moveY),h=(keys.KeyD?1:0)-(keys.KeyA?1:0)+(moveX);let speed=crouched?1.35:running?4.5:2.5;let dx=(Math.sin(yaw)*k+Math.cos(yaw)*h)*speed*dt,dz=(-Math.cos(yaw)*k+Math.sin(yaw)*h)*speed*dt;let nx=player.position.x+dx,nz=player.position.z+dz;if(!blocked(nx,player.position.z))player.position.x=nx;if(!blocked(player.position.x,nz))player.position.z=nz;camera.rotation.order='YXZ';camera.rotation.y=yaw-lookX*.035;camera.rotation.x=Math.max(-1.25,Math.min(1.25,pitch-lookY*.025));if((Math.abs(k)+Math.abs(h))>.2){noise=running?1:.35;if(elapsed-lastFoot>(running?.32:.55)){lastFoot=elapsed;makeSound(running?105:65,.07)}}else noise=0;
+if(monsterMesh){const p=player.position,g=monster.position,dist=Math.hypot(p.x-g.x,p.z-g.z);monsterTimer-=dt;if(noise>.7&&dist<13)monsterAlert=4;monsterAlert=Math.max(0,monsterAlert-dt);if(monsterAlert>0||dist<3.2){const dx=p.x-g.x,dz=p.z-g.z,d=Math.hypot(dx,dz)||1;const sp=monsterAlert>0?1.8:.7;g.x+=dx/d*sp*dt;g.z+=dz/d*sp*dt;monster.lookAt(p.x,0,p.z)}else{g.x+=Math.sin(elapsed*.7)*dt*.2;g.z+=Math.cos(elapsed*.5)*dt*.2}if(dist<1.15){finish(false)}}
+const it=nearest();$('hint').textContent=it?`E / AKSI: ${it.label}`:'Jelajahi area. Dengarkan suara di sekitarmu.';}
+renderer.render(scene,camera)}
+loop();
+})();
+</script>
+</body></html>
